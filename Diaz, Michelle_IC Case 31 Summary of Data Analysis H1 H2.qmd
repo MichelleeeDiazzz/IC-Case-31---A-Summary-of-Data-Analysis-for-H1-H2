@@ -11,12 +11,14 @@ format:
     code-fold: true
     code-tools: true
     embed-resources: true
+    output-file: index.html
     theme: cosmo
 execute:
   echo: true
   warning: false
   message: false
 ---
+
 
 ## Overview {.unnumbered}
 
