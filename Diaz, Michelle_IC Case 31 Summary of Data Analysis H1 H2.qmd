@@ -1,0 +1,182 @@
+---
+title: "Case 31 Summary of Data Analysis: H1 and H2"
+subtitle: "Employees Federal Credit Union"
+author: "Michelle Diaz"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    code-fold: true
+    code-tools: true
+    embed-resources: true
+    theme: cosmo
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+## Overview {.unnumbered}
+
+This report summarizes the results for two hypotheses in Case 31 (Employees Federal Credit Union):
+
+- **H1:** Members' awareness of the regular share accounts will influence their opinions on how well the current financial services provided by the credit union meet their needs.
+- **H2:** Members will not be different in their opinion on the credit union's loan rate (Q8r) and the degree to which they agree that the credit union's loan rate is lower than competitors (Q30).
+
+For each hypothesis I looked at descriptive statistics first, then ran the test that fits the design: a one-way ANOVA for H1 and a paired-samples t-test for H2.
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(haven)
+library(labelled)
+library(gt)
+
+data <- read_sav("Case 31 Data_efcu_1_MD_cleaned.sav")
+dim(data)
+```
+
+# H1: Awareness of Regular Share Accounts and Whether Services Meet Needs
+
+| Role | Variable | Scale |
+|---|---|---|
+| Independent variable (I.V.) | Q13r, awareness of regular share accounts (1 = unaware, 2 = aware but have not used, 3 = aware and have used) | Ordinal, treated as three groups |
+| Dependent variable (D.V.) | Q33, current services meet members' needs (1 = strongly disagree to 5 = strongly agree) | Interval |
+
+## Why a one-way ANOVA
+
+A one-way ANOVA is appropriate for H1 because awareness of regular share accounts has three groups (unaware, aware but not used, and aware and used) and Q33 is an interval score. A t-test compares only two groups, and running a separate t-test for every pair of groups would raise the chance of a false positive. ANOVA asks one question first: do the three group means differ more than chance would explain? A Tukey follow-up then shows which pairs of groups differ.
+
+## Descriptive statistics
+
+```{r}
+#| label: tbl-h1-descriptives
+#| tbl-cap: "Q33 (services meet needs) by awareness of regular share accounts"
+h1_data <- data |>
+  mutate(
+    awareness = factor(
+      as.numeric(q13r), levels = 1:3,
+      labels = c("Unaware", "Aware, not used", "Aware and used")
+    ),
+    q33n = as.numeric(q33)
+  ) |>
+  filter(!is.na(awareness), !is.na(q33n))
+
+h1_data |>
+  group_by(awareness) |>
+  summarise(
+    n = n(),
+    percent = round(100 * n() / nrow(h1_data), 1),
+    mean = round(mean(q33n), 2),
+    sd = round(sd(q33n), 2)
+  ) |>
+  gt()
+```
+
+```{r}
+#| label: fig-h1-means
+#| fig-cap: "Mean Q33 by awareness of regular share accounts (error bars show 95% confidence intervals)"
+#| fig-width: 7
+#| fig-height: 4
+h1_data |>
+  group_by(awareness) |>
+  summarise(
+    mean = mean(q33n),
+    se = sd(q33n) / sqrt(n()),
+    lower = mean - qt(.975, n() - 1) * se,
+    upper = mean + qt(.975, n() - 1) * se
+  ) |>
+  ggplot(aes(x = awareness, y = mean)) +
+  geom_pointrange(aes(ymin = lower, ymax = upper), size = 0.8) +
+  coord_cartesian(ylim = c(1, 5)) +
+  labs(x = NULL, y = "Mean agreement that services meet needs") +
+  theme_minimal(base_size = 14)
+```
+
+## One-way ANOVA
+
+```{r}
+#| label: h1-anova
+h1_model <- aov(q33n ~ awareness, data = h1_data)
+summary(h1_model)
+```
+
+```{r}
+#| label: h1-effect-size
+# Eta squared: share of the variance in Q33 explained by awareness
+ss <- summary(h1_model)[[1]][["Sum Sq"]]
+round(ss[1] / sum(ss), 3)
+```
+
+```{r}
+#| label: h1-checks
+# Robustness check: Welch ANOVA (does not assume equal variances) and post hoc comparisons
+oneway.test(q33n ~ awareness, data = h1_data, var.equal = FALSE)
+TukeyHSD(h1_model)
+```
+
+## H1 insight
+
+Awareness of regular share accounts is related to opinions on whether services meet members' needs, so H1 is supported. The ANOVA is significant (F(2, 125) = 4.63, p = .012), and awareness explains about 7% of the variance in Q33 (η² = .069). The Welch test, which does not assume equal variances, gives the same result (F(2, 29.73) = 3.62, p = .039). Tukey comparisons show that members who are aware and have used the account agree less that services meet their needs (M = 3.08) than members who are unaware (M = 3.63, p = .017) or aware but have not used it (M = 3.72, p = .011), and the latter two do not differ (p = .782) (@tbl-h1-descriptives, @fig-h1-means). The surprising part is that the members who actually use regular share accounts are the least satisfied. That group is small (n = 13), so the result should be read with caution.
+
+# H2: Opinion on Loan Rates (Q8r) and Agreement That Rates Are Lower Than Competitors (Q30)
+
+| Variable | Meaning | Scale |
+|---|---|---|
+| Q8r | Opinion of the loan rates charged by the credit union (reversed, so a higher score means higher rates) | Interval |
+| Q30 | Agreement that the credit union's loan rates are lower than other institutions (5 = strongly agree) | Interval |
+
+The same members answered both questions, so the two scores are paired.
+
+## Why a paired-samples t-test
+
+A paired-samples t-test is appropriate for H2 because the same 107 members answered both Q8r and Q30, so each member has two linked scores. An independent-groups t-test would treat them as two separate groups of people, which they are not. The paired test compares the difference within each member, which is more accurate.
+
+## Descriptive statistics
+
+```{r}
+#| label: tbl-h2-descriptives
+#| tbl-cap: "Descriptive statistics for Q8r and Q30 (members who answered both)"
+h2_data <- data |>
+  transmute(q8r = as.numeric(q8r), q30 = as.numeric(q30)) |>
+  filter(!is.na(q8r), !is.na(q30))
+
+tibble(
+  item = c("Q8r (opinion of loan rates charged)", "Q30 (rates lower than competitors)"),
+  n = nrow(h2_data),
+  mean = round(c(mean(h2_data$q8r), mean(h2_data$q30)), 2),
+  sd = round(c(sd(h2_data$q8r), sd(h2_data$q30)), 2)
+) |>
+  gt()
+```
+
+## Paired-samples t-test
+
+```{r}
+#| label: h2-ttest
+t.test(h2_data$q8r, h2_data$q30, paired = TRUE)
+```
+
+```{r}
+#| label: h2-correlation
+# How closely the two paired scores move together
+cor.test(h2_data$q8r, h2_data$q30)
+```
+
+## H2 insight
+
+The two means are very close: Q8r (opinion of the loan rates charged) averaged 3.14 (SD = 0.76) and Q30 (agreement that rates are lower than competitors) averaged 3.06 (SD = 0.92) (@tbl-h2-descriptives). The paired-samples t-test shows no significant difference (t(106) = 0.60, p = .549, 95% CI [-0.19, 0.36]), so H2 is supported. The two scores are related, though: members who see the rates as higher agree less that the rates are lower than competitors (r = -.49, p < .001). That fits how the items are scored, since they point in opposite directions, so the similar means should be read carefully. Twenty-one of the 128 members did not answer both items, so n = 107 is used for the test.
+
+# Conclusion
+
+- **H1:** Awareness of regular share accounts is related to opinions on whether services meet needs. Members who have used the account agree the least (supported).
+- **H2:** Members' opinion of the loan rates charged and their agreement that the rates are lower than competitors do not differ on average (supported).
+
+## Appendix {.unnumbered}
+
+- [GitHub Pages report](https://michelleeediazzz.github.io/REPO-NAME/FILENAME.html)
+- [GitHub Repo for Case 31](https://github.com/MichelleeeDiazzz/REPO-NAME)
+
+
